@@ -369,6 +369,61 @@ test_global_ignore_of_bin() {
     assert_eq "work tree clean" "" "$(status_of "$REPO")"
 }
 
+# Only files directly in bin/ are catalogued, so only they are adopted.
+# Files in subdirectories, such as the __pycache__/ a Python tool leaves
+# behind when another tool imports it, are neither adopted nor committed,
+# with or without a global bin/ ignore.
+test_skips_bin_subdirectories() {
+    local ignore
+    for ignore in no yes; do
+        new_repo
+        [ "$ignore" = no ] || ignore_bin_globally
+        install_new keep "Keep"
+        mkdir -p "$REPO/bin/__pycache__" "$REPO/bin/sub"
+        printf 'bytecode\n' >"$REPO/bin/__pycache__/keep.cpython-315.pyc"
+        write_tool "$REPO/bin/sub/nested" "Nested"
+        install_new x "Does x"
+        assert_rc "install exits 0 (global ignore: $ignore)" 0
+        assert_eq "nothing in a subdirectory adopted (global ignore: $ignore)" "" \
+            "$(printf '%s\n' "$OUT" | grep -e "__pycache__" -e "bin/sub/")"
+        assert_eq "commit has only the tool and the catalog (global ignore: $ignore)" \
+            "$(printf 'M\tCATALOG.md\nA\tbin/x')" "$(changed_in_head)"
+        assert_eq "nothing in a subdirectory committed (global ignore: $ignore)" "" \
+            "$(t_git -C "$REPO" ls-files -- bin/__pycache__ bin/sub)"
+    done
+
+    # A subdirectory file committed by hand stays committed, and a change to it
+    # isn't adopted.
+    new_repo
+    install_new keep "Keep"
+    mkdir -p "$REPO/bin/sub"
+    write_tool "$REPO/bin/sub/nested" "Nested"
+    t_git -C "$REPO" add bin/sub/nested
+    t_git -C "$REPO" commit -q -m "nested by hand"
+    printf 'echo edited\n' >>"$REPO/bin/sub/nested"
+    install_new x "Does x"
+    assert_rc "install with a modified subdirectory file exits 0" 0
+    assert_eq "modified subdirectory file not committed" "" "$(changed_in_head bin/sub/nested)"
+    assert_eq "modified subdirectory file still tracked" "bin/sub/nested" "$(t_git -C "$REPO" ls-files -- bin/sub)"
+
+    # A project scope whose name contains "bin" still adopts files directly in
+    # its bin/ and skips its subdirectories.
+    new_repo
+    local proj="$T_HOME/src/cabin" key
+    mkdir -p "$proj"
+    t_git -C "$proj" init -q
+    tr_run locate --project "$proj"
+    key=$(kv project_key)
+    install_new keep "Keep" --project "$proj"
+    mkdir -p "$REPO/projects/$key/bin/__pycache__"
+    printf 'bytecode\n' >"$REPO/projects/$key/bin/__pycache__/keep.cpython-315.pyc"
+    write_tool "$REPO/projects/$key/bin/stray" "Stray"
+    install_new x "Does x" --project "$proj"
+    assert_rc "project install exits 0" 0
+    assert_contains "project stray adopted" "adopted=$REPO/projects/$key/bin/stray" "$OUT"
+    assert_eq "project subdirectory not committed" "" \
+        "$(t_git -C "$REPO" ls-files -- "projects/$key/bin/__pycache__")"
+}
 
 test_leaves_other_staged_changes() {
     new_repo
