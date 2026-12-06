@@ -41,15 +41,16 @@ Subcommands:
                            <rev>, copy the staged file in as an executable,
                            rewrite the scope's catalog, and commit the tool,
                            the catalog, the project's PROJECT file, and any
-                           other uncommitted files in the scope's bin/.
+                           other uncommitted files directly in the scope's
+                           bin/.
   toolsmith-repo move <name> --project <dir> --to global|project
                            Under the repo lock: move the committed tool
                            <name> from the project's bin/ to the global bin/
                            (--to global) or the reverse (--to project),
                            rewrite both catalogs, and commit the move, both
                            catalogs, the project's PROJECT file, and any other
-                           uncommitted files in either scope's bin/ in one
-                           commit.
+                           uncommitted files directly in either scope's bin/
+                           in one commit.
 
 <name> is lowercase letters, digits, '.', '_' and '-', starting with a
 letter or digit. --project <dir> works on the project scope for the git repo
@@ -372,20 +373,26 @@ catalog_line() {
 # listed too (--ignored=traditional with -uall names each one; "matching"
 # would name only the bin/ dir), so the files adopted are the files
 # write_catalog lists. Like write_catalog's bin/* glob, ignored dotfiles
-# such as .DS_Store are skipped.
+# such as .DS_Store are skipped, and so is anything in a subdirectory of
+# bin/, such as the __pycache__/ a Python tool leaves behind.
 uncommitted_bin_files() {
-    local repo=$1 entry
+    local repo=$1 entry path status
     (
         set -o pipefail
         git -C "$repo" status --porcelain -z --untracked-files=all --ignored=traditional -- "$2/bin" |
             while IFS= read -r -d '' entry; do
-                case $entry in
-                    '!! '*) case ${entry##*/} in .*) continue ;; esac ;;
-                esac
-                printf '%s\n' "${entry:3}"
-                case $entry in
+                status=${entry:0:2} path=${entry:3}
+                case $status in
                     R*|C*) IFS= read -r -d '' entry ;;
                 esac
+                case $path in
+                    projects/*) case ${path#projects/*/bin/} in */*) continue ;; esac ;;
+                    *) case ${path#bin/} in */*) continue ;; esac ;;
+                esac
+                case $status in
+                    '!!') case ${path##*/} in .*) continue ;; esac ;;
+                esac
+                printf '%s\n' "$path"
             done
     ) || die 2 "git status failed in $repo. Check the repo with git status."
 }

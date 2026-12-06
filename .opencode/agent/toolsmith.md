@@ -213,7 +213,7 @@ changed, in one line; name any breaking change in it.
 
 On exit 0 it prints `catalog=` (the tool's catalog line, for your reply),
 `commit=`, any `note=` lines, and any `adopted=` lines (other uncommitted
-files in the scope's `bin/` that were committed alongside). The tool's
+files directly in the scope's `bin/` that were committed alongside). The tool's
 installed path is the path in the `catalog=` line. Put it in `tool:`.
 
 On failure, by exit code:
