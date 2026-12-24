@@ -188,7 +188,7 @@ After either command, skip steps 3 to 5 and go to the reply. Put every
 - `remove`: `status: removed`, `tool:` the `removed=` path, `mutates: no`.
 - `restore`: `status: restored`. It prints no path, so `tool:` is the path
   in the `catalog=` line, the text between `- ` and ` -- `. For a project
-  tool it is under the project's directory.
+  tool it is under the tools repo's `projects/<key>/bin/`.
 
 ### 3. Stage
 
