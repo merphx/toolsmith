@@ -75,7 +75,8 @@ test_stub_runs() {
     local out err root
     root=$(t_canonical "$PROJ")
     out=$("$PDIR/bin/x" some args </dev/null 2>"$T_ROOT/stub-err")
-    assert_eq "stub exits 127" 127 "$?"
+    local rc=$?
+    assert_eq "stub exits 127" 127 "$rc"
     err=$(cat "$T_ROOT/stub-err")
     assert_eq "stdout empty" "" "$out"
     assert_contains "names the tool" "x" "$err"
@@ -121,6 +122,8 @@ test_refusals() {
     tr_run remove x -m "line one
 line two"
     assert_rc "multi-line message exits 1" 1
+    tr_run remove x -m "   "
+    assert_rc "blank message exits 1" 1
     tr_run remove nope -m "gone"
     assert_rc "unknown tool exits 1" 1
     assert_contains "stderr says no tool" "no tool named nope" "$ERR"
@@ -211,6 +214,19 @@ test_move_refuses_stub() {
     assert_rc "move of a stub exits 1" 1
     assert_contains "stderr says it was removed" "removed" "$ERR"
     assert_contains "stderr says to restore first" "restore" "$ERR"
+    assert_eq "nothing changed" "$before" "$(repo_state)"
+}
+
+test_refuses_newline_in_project_path() {
+    new_repo
+    install_new x "Does x"
+    local proj="$T_HOME/src/bad"$'\n'"touch pwned" before
+    mkdir -p "$proj"
+    t_git -C "$proj" init -q
+    before=$(repo_state)
+    tr_run remove x -m "gone" --project "$proj"
+    assert_rc "newline in project path exits 1" 1
+    assert_contains "stderr names the newline" "newline" "$ERR"
     assert_eq "nothing changed" "$before" "$(repo_state)"
 }
 

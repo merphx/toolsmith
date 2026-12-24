@@ -61,7 +61,7 @@ Subcommands:
                            catalogs, the project's PROJECT file, and any other
                            uncommitted files directly in either scope's bin/
                            in one commit.
-  toolsmith-repo remove <name> -m <message> [--project <dir>]
+  toolsmith-repo remove <name> -m <message> [--project <dir>] [--lock-tries <n>]
                            Under the repo lock: replace the committed tool
                            <name> with an executable stub that prints the
                            message and how to restore it, then exits 127.
@@ -1059,11 +1059,16 @@ cmd_remove() {
     case $message in
         *$'\n'*|*$'\r'*) usage_error "the -m message must be a single line" ;;
     esac
+    message=${message%"${message##*[![:space:]]}"}
+    [ -n "$message" ] || usage_error "the -m message must not be blank: say what replaced the tool, or why there is no replacement"
     check_name "$name"
     ensure_repo
     printf '%s' "$NOTES"
     NOTES=''
     resolve_scope "$PROJECT_ARG"
+    case $SCOPE_ROOT in
+        *$'\n'*|*$'\r'*) usage_error "the project path contains a newline, which the removal stub cannot hold safely. Rename the directory, then remove again." ;;
+    esac
     with_lock remove_locked "$name" "$message"
 }
 
@@ -1073,7 +1078,6 @@ cmd_remove() {
 remove_locked() {
     local name=$1 message=$2 stub date restore where
     local tool="$SCOPE_DIR/bin/$name" scope_rel paths adopted=''
-    message=${message%"${message##*[![:space:]]}"}
     refuse_mid_rebase remove
 
     if [ -n "$SCOPE_KEY" ]; then where="project $SCOPE_KEY ($SCOPE_DIR/bin)"; else where="the global scope ($REPO/bin)"; fi
