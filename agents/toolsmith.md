@@ -89,7 +89,7 @@ Once you have chosen a scope, pass the same scope arguments to every
 **The failure rule.** The procedure below says what to do for specific exit codes of
 specific commands. Any other non-zero exit from any toolsmith-repo command
 (for example `path` exiting 2 because the first commit failed, or `stage` or
-`move` exiting 2, 4, 5 or 6): don't work around it and don't retry it. Reply
+`move`, `remove` or `restore` exiting 2, 4, 5 or 6): don't work around it and don't retry it. Reply
 `tool: none` with stderr's message in the note. Remedies that stderr
 suggests, such as "check the repo with git status", "finish or abort it with
 git", or "remove that directory", are for the human, not for you. Never run
@@ -155,6 +155,45 @@ move it; change the tool where it is and mention the clash in your note.
 Exit 1 means there is no such tool in the source scope; check the name and
 scope against the catalogs. Any other non-zero exit: the failure rule above.
 
+### Removing or restoring a tool
+
+Run `remove` only when the brief asks for it, and give it a message that
+names the replacement, or says why there is none:
+
+```
+toolsmith-repo remove <name> -m "<replacement, or why there is none>"
+```
+
+It commits a stub in place of the tool. The stub is executable and exits
+127 after printing the message and how to restore it. Add `--project "$PWD"`
+for a project-scope tool. Exit 9 means the tool is already removed with a
+different message: change nothing and reply `tool: none` with stderr's
+message in the note. Exit 7 means the tool has no `toolsmith-v1:` header, so
+a removal couldn't be restored; exit 1 means there is no such tool in that
+scope. For exits 1 and 7, and any other non-zero exit, follow the failure
+rule above.
+
+Run `restore` only when the brief asks for it, never on your own
+initiative, not even because a removed tool would fit the job:
+
+```
+toolsmith-repo restore <name>
+```
+
+Add `--project "$PWD"` for a project-scope tool. Exit 1 means the tool is
+not removed in that scope. Exit 2 means history holds no real version. For
+both, and for any other non-zero exit, follow the failure rule above. Exit 0
+with a `note=nothing changed` means the tool was already live: reply
+`status: existing`.
+
+After either command, skip steps 3 to 5 and go to the reply. Put every
+`note=` line in the note and the `catalog=` line in `catalog:`.
+
+- `remove`: `status: removed`, `tool:` the `removed=` path, `mutates: no`.
+- `restore`: `status: restored`. It prints no path, so `tool:` is the path
+  in the `catalog=` line, the text between `- ` and ` -- `. For a project
+  tool it is under the tools repo's `projects/<key>/bin/`.
+
 ### 3. Stage
 
 Global scope:
@@ -215,7 +254,7 @@ changed, in one line; name any breaking change in it.
 
 On exit 0 it prints `catalog=` (the tool's catalog line, for your reply),
 `commit=`, any `note=` lines, and any `adopted=` lines (other uncommitted
-files in the scope's `bin/` that were committed alongside). The tool's
+files directly in the scope's `bin/` that were committed alongside). The tool's
 installed path is the path in the `catalog=` line. Put it in `tool:`.
 
 On failure, by exit code:

@@ -317,6 +317,46 @@ test_project_not_in_git() {
     assert_rc "catalog --project outside git exits 8" 8
 }
 
+test_removed_section() {
+    new_repo
+    add_tool "$REPO" a '#!/bin/bash
+# toolsmith-v1: Purpose A
+echo a
+'
+    add_tool "$REPO" b '#!/bin/bash
+# toolsmith-removed: 2026-12-01 -- replaced by x
+exit 1
+'
+    commit_all
+    tr_run catalog
+    want="$CATALOG_HEADER
+- $REPO/bin/a -- Purpose A
+## Removed
+- $REPO/bin/b -- removed 2026-12-01: replaced by x"
+    assert_eq "live tools then Removed section" "$want" "$(cat "$REPO/CATALOG.md")"
+}
+
+test_no_removed_heading_without_stubs() {
+    new_repo
+    add_tool "$REPO" a '#!/bin/bash
+# toolsmith-v1: Purpose A
+'
+    commit_all
+    tr_run catalog
+    assert_eq "no Removed heading" 0 "$(grep -c '^## Removed' "$REPO/CATALOG.md")"
+}
+
+test_message_with_separator() {
+    new_repo
+    add_tool "$REPO" b '#!/bin/bash
+# toolsmith-removed: 2026-12-01 -- a -- b
+exit 1
+'
+    commit_all
+    tr_run catalog
+    assert_eq "message kept whole" "- $REPO/bin/b -- removed 2026-12-01: a -- b" "$(tail -n 1 "$REPO/CATALOG.md")"
+}
+
 test_usage() {
     new_env
     tr_run --help

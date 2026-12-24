@@ -51,22 +51,41 @@ Subcommands:
                            <rev>, copy the staged file in as an executable,
                            rewrite the scope's catalog, and commit the tool,
                            the catalog, the project's PROJECT file, and any
-                           other uncommitted files in the scope's bin/.
+                           other uncommitted files directly in the scope's
+                           bin/.
   toolsmith-repo move <name> --project <dir> --to global|project
                            Under the repo lock: move the committed tool
                            <name> from the project's bin/ to the global bin/
                            (--to global) or the reverse (--to project),
                            rewrite both catalogs, and commit the move, both
                            catalogs, the project's PROJECT file, and any other
-                           uncommitted files in either scope's bin/ in one
-                           commit.
+                           uncommitted files directly in either scope's bin/
+                           in one commit.
+  toolsmith-repo remove <name> -m <message> [--project <dir>] [--lock-tries <n>]
+                           Under the repo lock: replace the committed tool
+                           <name> with an executable stub that prints the
+                           message and how to restore it, then exits 127.
+                           The scope's catalog lists it under "## Removed".
+                           Commits the stub, the catalog and any other
+                           uncommitted files directly in the scope's bin/.
+                           <message> is one line: what replaced the tool, or
+                           why there is no replacement. Re-running with the
+                           same message finishes an interrupted removal.
+  toolsmith-repo restore <name> [--project <dir>] [--lock-tries <n>]
+                           Under the repo lock: bring back the newest real
+                           version of a removed tool from git history, as an
+                           executable, and commit it with the catalog and any
+                           other uncommitted files directly in the scope's
+                           bin/. Exit 1 if the tool is not removed, 2 if
+                           history holds no real version. Re-running finishes
+                           an interrupted restore.
 
 <name> is lowercase letters, digits, '.', '_' and '-', starting with a
 letter or digit. --project <dir> works on the project scope for the git repo
 containing <dir>. Every subdirectory and worktree of one repo shares a
 project key. Only install and move create the project's directory.
 
-catalog and install accept --lock-tries <n> (default 100, 0.1s apart), for
+catalog, install, remove and restore accept --lock-tries <n> (default 100, 0.1s apart), for
 tests that need a lock timeout to happen quickly.
 
 TOOLSMITH_TEST_REPO=<dir>, when set and non-empty, replaces
@@ -94,9 +113,21 @@ move prints note= lines and:
   catalog=<the tool's catalog line at its new location>
   commit=<HEAD after the move>
   adopted=<abs path>     (repeatable; another bin/ file committed with it)
+remove prints note= lines and:
+  removed=<abs path of the stub>
+  catalog=<the stub's catalog line>
+  commit=<HEAD after the removal>
+  adopted=<abs path>     (repeatable; another bin/ file committed with it)
+restore prints note= lines and:
+  restored_from=<commit the tool was restored from>
+  catalog=<the tool's catalog line>
+  commit=<HEAD after the restore>
+  adopted=<abs path>     (repeatable; another bin/ file committed with it)
 
 Errors go to stderr. Exit codes:
-  0 ok, 1 usage error, bad tool name, or no such tool to move,
+  0 ok, 1 usage error, bad tool name, no such tool to move, remove or restore, a
+    tool that is not removed given to restore, or a
+    removed tool given to move,
   2 operation failed (filesystem or git error),
   3 bin/<name> changed since it was staged (stage again and redo the edit),
   4 timed out waiting for the repo lock,
@@ -105,7 +136,8 @@ Errors go to stderr. Exit codes:
   7 the staged file has no toolsmith-v1: header in its first five lines,
   8 --project dir is not inside a git repo (repo= and global_catalog= are
     still printed first, so callers can fall back to the global scope),
-  9 the move destination already exists.
+  9 the move destination already exists, or the tool to remove is already
+    removed with a different message.
 EOF
 }
 
@@ -402,18 +434,50 @@ header_purpose() {
         head -n 1
 }
 
+# stub_header <file>: print "<date> -- <message>" from a toolsmith-removed:
+# line in the file's first five lines. Exit 0 if the file is a stub, 1 if
+# not. Stubs always use #. The date never contains " -- ", so callers split
+# on the first one only.
+stub_header() {
+    local line
+    line=$(head -n 5 -- "$1" 2>/dev/null |
+        LC_ALL=C sed -n -E 's,^#[[:space:]]*toolsmith-removed:[[:space:]]*(.*[^[:space:]])[[:space:]]*$,\1,p' |
+        head -n 1)
+    [ -n "$line" ] || return 1
+    printf '%s\n' "$line"
+}
+
+# catalog_entry <tool path>: print the tool's catalog line: a removed line
+# for a stub, otherwise catalog_line.
+catalog_entry() {
+    local stub
+    if stub=$(stub_header "$1"); then
+        printf -- '- %s -- removed %s: %s\n' "$1" "${stub%% -- *}" "${stub#* -- }"
+    else
+        catalog_line "$1" "$(header_purpose "$1")"
+    fi
+}
+
 # write_catalog <scope_dir>: rewrite <scope_dir>/CATALOG.md from the tools
-# in <scope_dir>/bin, one line per tool sorted by path in the C locale. The
-# new catalog is written beside the old one and renamed over it, so readers
-# never see a half-written file.
+# in <scope_dir>/bin: live tools first, then a "## Removed" section of
+# stubs (only if there are any). Each group is sorted by path in the C
+# locale. The new catalog is written beside the old one and renamed over
+# it, so readers never see a half-written file.
 write_catalog() {
-    local scope=$1 tool tmp="$1/CATALOG.md.tmp"
+    local scope=$1 tool tmp="$1/CATALOG.md.tmp" removed
+    removed=$(for tool in "$scope"/bin/*; do
+        [ -f "$tool" ] || continue
+        stub_header "$tool" >/dev/null && catalog_entry "$tool"
+    done | LC_ALL=C sort)
     {
         printf '%s\n' "$CATALOG_HEADER"
         for tool in "$scope"/bin/*; do
             [ -f "$tool" ] || continue
-            catalog_line "$tool" "$(header_purpose "$tool")"
+            stub_header "$tool" >/dev/null || catalog_entry "$tool"
         done | LC_ALL=C sort
+        if [ -n "$removed" ]; then
+            printf '## Removed\n%s\n' "$removed"
+        fi
     } >"$tmp" && mv -f -- "$tmp" "$scope/CATALOG.md" ||
         die 2 "could not write $scope/CATALOG.md. Check the directory is writable."
 }
@@ -432,20 +496,26 @@ catalog_line() {
 # listed too (--ignored=traditional with -uall names each one; "matching"
 # would name only the bin/ dir), so the files adopted are the files
 # write_catalog lists. Like write_catalog's bin/* glob, ignored dotfiles
-# such as .DS_Store are skipped.
+# such as .DS_Store are skipped, and so is anything in a subdirectory of
+# bin/, such as the __pycache__/ a Python tool leaves behind.
 uncommitted_bin_files() {
-    local repo=$1 entry
+    local repo=$1 entry path status
     (
         set -o pipefail
         git -C "$repo" status --porcelain -z --untracked-files=all --ignored=traditional -- "$2/bin" |
             while IFS= read -r -d '' entry; do
-                case $entry in
-                    '!! '*) case ${entry##*/} in .*) continue ;; esac ;;
-                esac
-                printf '%s\n' "${entry:3}"
-                case $entry in
+                status=${entry:0:2} path=${entry:3}
+                case $status in
                     R*|C*) IFS= read -r -d '' entry ;;
                 esac
+                case $path in
+                    projects/*) case ${path#projects/*/bin/} in */*) continue ;; esac ;;
+                    *) case ${path#bin/} in */*) continue ;; esac ;;
+                esac
+                case $status in
+                    '!!') case ${path##*/} in .*) continue ;; esac ;;
+                esac
+                printf '%s\n' "$path"
             done
     ) || die 2 "git status failed in $repo. Check the repo with git status."
 }
@@ -599,7 +669,7 @@ catalog_locked() {
 # between the copy and the hash.
 cmd_stage() {
     [ "$#" -gt 0 ] || usage_error "stage needs a tool name"
-    local name=$1 root dir staged base
+    local name=$1 root dir staged base stub
     shift
     check_name "$name"
     parse_scope_args stage "$@"
@@ -618,6 +688,9 @@ cmd_stage() {
     base=$(blob_or_absent "$staged") || exit $?
     printf 'staged=%s\n' "$staged"
     printf 'base=%s\n' "$base"
+    if [ -f "$SCOPE_DIR/bin/$name" ] && stub=$(stub_header "$SCOPE_DIR/bin/$name"); then
+        printf 'note=%s was removed on %s (%s); installing a tool with this name will restore it with your new content\n' "$name" "${stub%% -- *}" "${stub#* -- }"
+    fi
 }
 
 cmd_install() {
@@ -845,7 +918,7 @@ install_locked() {
 
     commit_paths install "install again with the same --base" "$message" "${paths[@]}"
     printf '%s' "$NOTES"
-    printf 'catalog=%s\n' "$(catalog_line "$tool" "$purpose")"
+    printf 'catalog=%s\n' "$(catalog_entry "$tool")"
     printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
     printf '%s' "$adopted"
 }
@@ -908,6 +981,8 @@ move_locked() {
 
     [ -f "$src" ] ||
         die 1 "no tool named $name in the $from_desc. Check the name and which scope it is in (see the catalogs from toolsmith-repo path --project <dir>)."
+    ! stub_header "$src" >/dev/null ||
+        die 1 "$name was removed, so $src is a stub and moving it would leave a wrong restore hint. Restore it first with $(restore_command "$name" "$([ "$to" = global ] && printf %s "$SCOPE_ROOT")"), then move it."
     git --literal-pathspecs -C "$REPO" ls-files --error-unmatch -- "$src_rel" >/dev/null 2>&1 ||
         die 2 "$src is not committed yet, so it cannot be moved. Install it first (stage and install), then move it."
     [ ! -e "$dst" ] && [ ! -L "$dst" ] ||
@@ -935,7 +1010,239 @@ move_locked() {
 
     commit_paths move "move again" "$message" "${paths[@]}"
     printf '%s' "$NOTES"
-    printf 'catalog=%s\n' "$(catalog_line "$dst" "$(header_purpose "$dst")")"
+    printf 'catalog=%s\n' "$(catalog_entry "$dst")"
+    printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
+    printf '%s' "$adopted"
+}
+
+# write_stub <dest> <name> <date> <message> <restore command>: write the
+# stub for a removed tool to <dest> and make it executable. The two header
+# lines are data: the body reads them back with sed, so the message is never
+# interpolated into shell code. <name> is already validated by check_name.
+write_stub() {
+    {
+        printf '#!/bin/sh\n'
+        printf '# toolsmith-removed: %s -- %s\n' "$3" "$4"
+        printf '# toolsmith-restore: %s\n' "$5"
+        cat <<EOF
+removed=\$(sed -n 's/^# toolsmith-removed: //p' "\$0" | head -n 1)
+restore=\$(sed -n 's/^# toolsmith-restore: //p' "\$0" | head -n 1)
+{
+    printf '%s\n' "$2 was removed from the toolsmith tools repo on \${removed%% -- *}."
+    printf '%s\n' "Message: \${removed#* -- }"
+    printf '%s\n' "To restore it, run: \$restore"
+    printf '%s\n' "If toolsmith-repo is not on your PATH, ask the toolsmith agent to restore $2."
+} >&2
+exit 127
+EOF
+    } >"$1" && chmod +x "$1"
+}
+
+# shell_quote <string>: print <string> single-quoted, each ' written as '\''.
+shell_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# restore_command <name> <root>: print the command that restores <name>,
+# with --project <root> (shell-quoted) when <root> is not empty.
+restore_command() {
+    printf 'toolsmith-repo restore %s' "$1"
+    [ -z "$2" ] || printf ' --project %s' "$(shell_quote "$2")"
+    printf '\n'
+}
+
+cmd_remove() {
+    local name='' message='' have_message=no
+    PROJECT_ARG=''
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            -m)
+                [ -n "${2-}" ] || usage_error "-m needs a message: what replaced the tool, or why there is no replacement"
+                message=$2
+                have_message=yes
+                shift 2
+                ;;
+            --project)
+                [ -n "${2-}" ] || usage_error "--project needs a directory"
+                PROJECT_ARG=$2
+                shift 2
+                ;;
+            --lock-tries)
+                set_lock_tries "${2-}"
+                shift 2
+                ;;
+            -*) usage_error "unknown argument to remove: $1" ;;
+            *)
+                [ -z "$name" ] || usage_error "unexpected argument to remove: $1"
+                name=$1
+                shift
+                ;;
+        esac
+    done
+    [ -n "$name" ] || usage_error "remove needs a tool name"
+    [ "$have_message" = yes ] || usage_error "remove needs -m <message>: what replaced the tool, or why there is no replacement"
+    case $message in
+        *$'\n'*|*$'\r'*) usage_error "the -m message must be a single line" ;;
+    esac
+    message=${message%"${message##*[![:space:]]}"}
+    [ -n "$message" ] || usage_error "the -m message must not be blank: say what replaced the tool, or why there is no replacement"
+    check_name "$name"
+    ensure_repo
+    printf '%s' "$NOTES"
+    NOTES=''
+    resolve_scope "$PROJECT_ARG"
+    case $SCOPE_ROOT in
+        *$'\n'*|*$'\r'*) usage_error "the project path contains a newline, which the removal stub cannot hold safely. Rename the directory, then remove again." ;;
+    esac
+    with_lock remove_locked "$name" "$message"
+}
+
+# remove_locked <name> <message>: the body of remove, run holding the lock.
+# Every check that can refuse comes before any write. A tool that is already
+# a stub is a re-run (a finished removal, or one a kill left half done).
+remove_locked() {
+    local name=$1 message=$2 stub date restore where
+    local tool="$SCOPE_DIR/bin/$name" scope_rel paths adopted=''
+    refuse_mid_rebase remove
+
+    if [ -n "$SCOPE_KEY" ]; then where="project $SCOPE_KEY ($SCOPE_DIR/bin)"; else where="the global scope ($REPO/bin)"; fi
+    [ -f "$tool" ] ||
+        die 1 "no tool named $name in $where. Check the name and which scope it is in (see the catalogs from toolsmith-repo path --project <dir>)."
+    scope_rel=$(scope_prefix "$SCOPE_DIR")
+    restore=$(restore_command "$name" "$SCOPE_ROOT")
+    if stub=$(stub_header "$tool"); then
+        [ "${stub#* -- }" = "$message" ] ||
+            die 9 "$name is already removed (${stub#* -- }). To change the message, restore it with $restore, then remove it again."
+        date=${stub%% -- *}
+    else
+        git --literal-pathspecs -C "$REPO" ls-files --error-unmatch -- "${scope_rel}bin/$name" >/dev/null 2>&1 ||
+            die 2 "$tool is not committed yet, so it cannot be removed. Install it first (stage and install), then remove it."
+        [ -n "$(header_purpose "$tool")" ] ||
+            die 7 "$tool has no toolsmith-v1: header in its first five lines, so a removal could not be restored. Add the header and install it, then remove it."
+        date=$(date +%Y-%m-%d)
+    fi
+
+
+    if [ -n "$SCOPE_KEY" ]; then
+        snapshot_writes "removal of $name" "$tool" "$SCOPE_DIR/CATALOG.md" "$SCOPE_DIR/PROJECT"
+    else
+        snapshot_writes "removal of $name" "$tool" "$SCOPE_DIR/CATALOG.md"
+    fi
+    # Write beside the lock and rename into place, so nobody sees a half-written stub.
+    write_stub "$LOCK_DIR/tool" "$name" "$date" "$message" "$restore" && mv -f -- "$LOCK_DIR/tool" "$tool" ||
+        die 2 "could not write the stub for $tool. Check that it is writable."
+    write_catalog "$SCOPE_DIR"
+
+    paths=("${scope_rel}bin/$name" "${scope_rel}CATALOG.md")
+    [ -z "$SCOPE_KEY" ] || paths+=("${scope_rel}PROJECT")
+    adopt_uncommitted "$SCOPE_DIR" "${scope_rel}bin/$name"
+
+    commit_paths remove "remove again" "Remove $name: $message" "${paths[@]}"
+    printf '%s' "$NOTES"
+    printf 'removed=%s\n' "$tool"
+    printf 'catalog=%s\n' "$(catalog_entry "$tool")"
+    printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
+    printf '%s' "$adopted"
+}
+
+# last_real_version <repo-relative path>: print "<commit> <blob>" for the
+# newest commit on HEAD where the file's first five lines hold a toolsmith-v1:
+# header, or nothing. Commits that deleted the path are skipped (git show
+# fails there). The header is read from git's stored bytes, not the work tree.
+last_real_version() {
+    local commit found
+    while IFS= read -r commit; do
+        [ -n "$commit" ] || continue
+        found=$(git --literal-pathspecs -C "$REPO" show "$commit:$1" 2>/dev/null |
+            head -n 5 |
+            LC_ALL=C sed -n -E 's,^[[:space:]]*(#|//|--)[[:space:]]*toolsmith-v1:[[:space:]]*(.*[^[:space:]])[[:space:]]*$,found,p' |
+            head -n 1)
+        if [ -n "$found" ]; then
+            printf '%s %s\n' "$commit" "$(git -C "$REPO" rev-parse "$commit:$1")"
+            return 0
+        fi
+    done <<LOG
+$(git --literal-pathspecs -C "$REPO" log --format=%H -- "$1")
+LOG
+}
+
+cmd_restore() {
+    local name=''
+    PROJECT_ARG=''
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --project)
+                [ -n "${2-}" ] || usage_error "--project needs a directory"
+                PROJECT_ARG=$2
+                shift 2
+                ;;
+            --lock-tries)
+                set_lock_tries "${2-}"
+                shift 2
+                ;;
+            -*) usage_error "unknown argument to restore: $1" ;;
+            *)
+                [ -z "$name" ] || usage_error "unexpected argument to restore: $1"
+                name=$1
+                shift
+                ;;
+        esac
+    done
+    [ -n "$name" ] || usage_error "restore needs a tool name"
+    check_name "$name"
+    ensure_repo
+    printf '%s' "$NOTES"
+    NOTES=''
+    resolve_scope "$PROJECT_ARG"
+    with_lock restore_locked "$name"
+}
+
+# restore_locked <name>: the body of restore, run holding the lock. Every
+# check that can refuse comes before any write. A tool that already matches
+# its newest real version is a re-run (finished, or half done by a kill).
+restore_locked() {
+    local name=$1 where found commit blob current
+    local tool="$SCOPE_DIR/bin/$name" scope_rel paths adopted=''
+    refuse_mid_rebase restore
+
+    if [ -n "$SCOPE_KEY" ]; then where="project $SCOPE_KEY ($SCOPE_DIR/bin)"; else where="the global scope ($REPO/bin)"; fi
+    [ -f "$tool" ] ||
+        die 1 "no tool named $name in $where. Check the name and which scope it is in (see the catalogs from toolsmith-repo path --project <dir>)."
+    scope_rel=$(scope_prefix "$SCOPE_DIR")
+    found=$(last_real_version "${scope_rel}bin/$name")
+    [ -n "$found" ] ||
+        die 2 "no real version of $name (a file with a toolsmith-v1: header) was found in the history of $REPO, so it cannot be restored. The history was probably changed by hand."
+    commit=${found% *}
+    blob=${found#* }
+    if ! stub_header "$tool" >/dev/null; then
+        current=$(blob_or_absent "$tool") || exit $?
+        [ "$current" = "$blob" ] ||
+            die 1 "$name is not removed (bin/$name is not a removal stub and differs from its last real version, $commit). Nothing was changed."
+    fi
+
+    if [ -n "$SCOPE_KEY" ]; then
+        snapshot_writes "restore of $name" "$tool" "$SCOPE_DIR/CATALOG.md" "$SCOPE_DIR/PROJECT"
+    else
+        snapshot_writes "restore of $name" "$tool" "$SCOPE_DIR/CATALOG.md"
+    fi
+    if [ -n "${current-}" ]; then
+        chmod +x "$tool" || die 2 "could not make $tool executable. Check that it is writable."
+    else
+        # Write beside the lock and rename into place, so nobody sees a half-written tool.
+        git --literal-pathspecs -C "$REPO" show "$commit:${scope_rel}bin/$name" >"$LOCK_DIR/tool" &&
+            chmod +x "$LOCK_DIR/tool" && mv -f -- "$LOCK_DIR/tool" "$tool" ||
+            die 2 "could not write the restored $tool. Check that it is writable."
+    fi
+    write_catalog "$SCOPE_DIR"
+
+    paths=("${scope_rel}bin/$name" "${scope_rel}CATALOG.md")
+    [ -z "$SCOPE_KEY" ] || paths+=("${scope_rel}PROJECT")
+    adopt_uncommitted "$SCOPE_DIR" "${scope_rel}bin/$name"
+
+    commit_paths restore "restore again" "Restore $name" "${paths[@]}"
+    printf '%s' "$NOTES"
+    printf 'restored_from=%s\n' "$commit"
+    printf 'catalog=%s\n' "$(catalog_entry "$tool")"
     printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
     printf '%s' "$adopted"
 }
@@ -962,6 +1269,8 @@ main() {
         stage) cmd_stage "$@" ;;
         install) cmd_install "$@" ;;
         move) cmd_move "$@" ;;
+        remove) cmd_remove "$@" ;;
+        restore) cmd_restore "$@" ;;
         *) usage_error "unknown subcommand: $subcommand" ;;
     esac
 }

@@ -23,7 +23,8 @@ setup" is optional.
   repo. It never asks questions, never touches your project, and never
   runs a tool's mutating action on your data.
 - **`bin/toolsmith-repo`** does all the git and file plumbing for the
-  tools repo, so the subagent never runs git itself.
+  tools repo (staging, installing, moving, removing and restoring tools),
+  so the subagent never runs git itself.
 
 Code that ships with your project (its scripts, tests, build glue) is
 mission work, and agents keep writing it in the project as usual. An
@@ -134,6 +135,23 @@ to say you really do want to start over.
 
 `TOOLSMITH_TEST_REPO` overrides the location, but it is for tests only:
 the pressure scenarios use it to keep away from your real tools repo.
+
+## Removing and restoring tools
+
+Ask the toolsmith to remove a tool and give the reason: what replaced it,
+or why there is no replacement. It runs
+`toolsmith-repo remove <name> -m <message>`, which commits an executable
+stub in the tool's place. The stub prints the message and the command to
+restore the tool, then exits 127. The scope's catalog lists it under
+`## Removed`, so it stops appearing as a tool to reuse.
+
+To bring a tool back, ask the toolsmith to restore it. It runs
+`toolsmith-repo restore <name>`, which recovers the newest real version
+from git history and commits it. Installing a tool over a stub restores the
+name with your new content. `move` refuses a stub: restore it first.
+
+If a removal or restore is interrupted, for example by a crash, run the same
+command again, with the same message for `remove`. It finishes the job.
 
 ## Optional setup
 

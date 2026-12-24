@@ -135,7 +135,7 @@ async function setup(ctx) {
             ...(frontmatter.description ? { description: frontmatter.description } : {}),
             mode: 'subagent',
             hidden: false,
-            request: { headers: {}, body: {} },
+            request: { settings: {}, headers: {}, body: {} },
             permissions: [{ action: '*', resource: '*', effect: 'allow' }],
           },
         })
