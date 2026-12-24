@@ -81,6 +81,25 @@ repo_state() {
     )
 }
 
+# dead_pid: print the PID of a process that has exited.
+dead_pid() {
+    sh -c 'exit 0' &
+    local pid=$!
+    wait "$pid"
+    printf '%s\n' "$pid"
+}
+
+# hold_lock <pid>: create the install lock as if <pid> held it.
+hold_lock() {
+    mkdir "$REPO/.git/toolsmith.lock"
+    printf '%s\n' "$1" >"$REPO/.git/toolsmith.lock/pid"
+}
+
+drop_lock() {
+    rm -f "$REPO/.git/toolsmith.lock/pid"
+    rmdir "$REPO/.git/toolsmith.lock"
+}
+
 # expect_rolled_back <desc> <state before>: assert the last install or move
 # failed its commit and left the tools repo exactly as it was.
 expect_rolled_back() {
