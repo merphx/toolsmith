@@ -669,7 +669,7 @@ catalog_locked() {
 # between the copy and the hash.
 cmd_stage() {
     [ "$#" -gt 0 ] || usage_error "stage needs a tool name"
-    local name=$1 root dir staged base
+    local name=$1 root dir staged base stub
     shift
     check_name "$name"
     parse_scope_args stage "$@"
@@ -688,6 +688,9 @@ cmd_stage() {
     base=$(blob_or_absent "$staged") || exit $?
     printf 'staged=%s\n' "$staged"
     printf 'base=%s\n' "$base"
+    if [ -f "$SCOPE_DIR/bin/$name" ] && stub=$(stub_header "$SCOPE_DIR/bin/$name"); then
+        printf 'note=%s was removed on %s (%s); installing a tool with this name will restore it with your new content\n' "$name" "${stub%% -- *}" "${stub#* -- }"
+    fi
 }
 
 cmd_install() {

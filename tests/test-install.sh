@@ -587,6 +587,40 @@ test_commit_failure_project_first_install() {
     assert_eq "work tree clean" "" "$(status_of "$REPO")"
 }
 
+test_stage_over_stub_notes_removal() {
+    new_repo
+    install_new x "Does x"
+    tr_run remove x -m "gone"
+    stage x
+    assert_rc "stage over a stub exits 0" 0
+    assert_contains "stage notes the removal" "note=x was removed on $(date +%Y-%m-%d) (gone); installing a tool with this name will restore it with your new content" "$OUT"
+    assert_eq "base is the stub's blob" "$(t_git -C "$REPO" hash-object -- "$REPO/bin/x")" "$BASE"
+}
+
+test_install_over_stub_restores() {
+    new_repo
+    install_new x "Does x"
+    tr_run remove x -m "gone"
+    stage x
+    write_tool "$STAGED" "New x"
+    tr_run install "$STAGED" x --base "$BASE" -m "restore x"
+    assert_rc "install over a stub exits 0" 0
+    assert_eq "bin/x is executable" yes "$( [ -x "$REPO/bin/x" ] && echo yes || echo no )"
+    assert_eq "bin/x has the staged content" "$(cat "$STAGED")" "$(cat "$REPO/bin/x")"
+    assert_eq "catalog lists x live" "$CATALOG_HEADER
+- $REPO/bin/x -- New x" "$(cat "$REPO/CATALOG.md")"
+    assert_eq "work tree clean" "" "$(status_of "$REPO")"
+}
+
+test_install_stub_as_tool_refused() {
+    new_repo
+    install_new x "Does x"
+    tr_run remove x -m "gone"
+    stage x
+    tr_run install "$STAGED" x --base "$BASE" -m "x"
+    assert_rc "installing a stub as a tool exits 7" 7
+}
+
 test_usage() {
     new_repo
     tr_run --help
