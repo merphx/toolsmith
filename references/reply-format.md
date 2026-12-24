@@ -6,7 +6,7 @@ per line, in this order. The caller acts on it without parsing prose.
 ```
 tool: /abs/path/to/bin/name
 catalog: <the tool's catalog line, for the caller to quote to the human>
-status: new | changed | existing
+status: new | changed | existing | removed | restored
 mutates: yes | no
 verified: ran example | dry-run only | help only
 assumed: <any gap in the brief the toolsmith filled, or "nothing">
@@ -23,7 +23,9 @@ note: <optional: breaking change, repo created at X, fallback identity, etc.>
   existing tool).
 - `status:` `new` for a tool that didn't exist, `changed` for an existing
   tool you edited, `existing` for a tool that already did the job
-  unchanged.
+  unchanged. `removed` after `toolsmith-repo remove`: `tool:` is the stub's
+  path and `mutates:` is `no`. `restored` after `toolsmith-repo restore`:
+  `tool:` is the restored tool.
 - `mutates:` `yes` if the tool changes, deletes, or sends anything, even
   only with some flags. Then it has `--dry-run`.
 - `verified:` the strongest check that ran.

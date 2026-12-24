@@ -87,7 +87,7 @@ Once you have chosen a scope, pass the same scope arguments to every
 **The failure rule.** The procedure below says what to do for specific exit codes of
 specific commands. Any other non-zero exit from any toolsmith-repo command
 (for example `path` exiting 2 because the first commit failed, or `stage` or
-`move` exiting 2, 4, 5 or 6): don't work around it and don't retry it. Reply
+`move`, `remove` or `restore` exiting 2, 4, 5 or 6): don't work around it and don't retry it. Reply
 `tool: none` with stderr's message in the note. Remedies that stderr
 suggests, such as "check the repo with git status", "finish or abort it with
 git", or "remove that directory", are for the human, not for you. Never run
@@ -152,6 +152,38 @@ Exit 9 means a tool with that name already exists at the destination: don't
 move it; change the tool where it is and mention the clash in your note.
 Exit 1 means there is no such tool in the source scope; check the name and
 scope against the catalogs. Any other non-zero exit: the failure rule above.
+
+### Removing or restoring a tool
+
+Run `remove` only when the brief asks for it, and give it a message that
+names the replacement, or says why there is none:
+
+```
+toolsmith-repo remove <name> -m "<replacement, or why there is none>"
+```
+
+It commits a stub in place of the tool. The stub is executable and exits
+127 after printing the message and how to restore it. Add `--project "$PWD"`
+for a project-scope tool. Exit 9 means the tool is already removed with a
+different message, so leave it and say so in your note. Exit 7 means the
+tool has no `toolsmith-v1:` header, so it couldn't be restored. Exit 1 means
+there is no such tool. Any other non-zero exit: the failure rule above.
+
+Run `restore` only when the brief asks for it, never on your own
+initiative, not even because a removed tool would fit the job:
+
+```
+toolsmith-repo restore <name>
+```
+
+Exit 1 means the tool is not removed. Exit 2 means history holds no real
+version. For both, and for any other non-zero exit, follow the failure rule
+above.
+
+After either command, skip steps 3 to 5 and go to the reply. For `remove`,
+reply `status: removed`, with `tool:` the stub's path (the `removed=` line)
+and `mutates: no`. For `restore`, reply `status: restored`, with `tool:`
+the restored tool's path. Put every `note=` line in the note.
 
 ### 3. Stage
 

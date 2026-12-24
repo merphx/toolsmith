@@ -148,6 +148,15 @@ test_agent_scope_rules() {
         'The reverse is `--to project`; use it only when the brief asks for it.' "$(flat "$AGENT")"
 }
 
+test_agent_remove_restore() {
+    assert_contains "agent names remove" 'toolsmith-repo remove' "$(flat "$AGENT")"
+    assert_contains "agent names restore" 'toolsmith-repo restore' "$(flat "$AGENT")"
+    assert_contains "remove only on request" 'Run `remove` only when the brief asks' "$(flat "$AGENT")"
+    assert_contains "restore only on request" 'Run `restore` only when the brief asks' "$(flat "$AGENT")"
+    assert_contains "failure rule lists remove and restore" '`move`, `remove` or `restore` exiting' "$(flat "$AGENT")"
+    assert_contains "reply format lists removed" 'status: new | changed | existing | removed | restored' "$(flat "$PLUGIN_ROOT/references/reply-format.md")"
+}
+
 # before <desc> <first> <second> <text>: checks <first> occurs in <text>, and
 # before <second>.
 before() {
