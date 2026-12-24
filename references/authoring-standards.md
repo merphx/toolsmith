@@ -125,6 +125,17 @@ untested guard sends a real email. So, in this order:
 Never run the mutating action itself on the caller's data. The caller
 does that, after its own dry-run.
 
+## Atlassian tooling: GraphQL first (standing rule from the user)
+
+When building or changing Atlassian (Confluence/Jira) tooling, ALWAYS prefer
+Atlassian's GraphQL API (`<site>/gateway/api/graphql`, Basic auth with
+`$ATLASSIAN_USERNAME` / `$ATLASSIAN_PASSWORD`; the schema is discoverable with
+`atlassian-graphql-schema`) over REST. Use REST only when GraphQL has no
+equivalent, and say so in the tool's `--help`. Beta fields need an
+`X-ExperimentalApi: <name>` header (the error message names it, e.g.
+`confluence-agg-beta`). Where cheap, note in the help which subcommands are
+still REST-based and could be migrated.
+
 ## One tool, extended
 
 - Prefer one tool with options over near-duplicates. When a brief is
