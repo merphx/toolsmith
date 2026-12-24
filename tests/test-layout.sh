@@ -158,6 +158,7 @@ test_agent_remove_restore() {
     assert_contains "restored tool path comes from catalog=" 'so `tool:` is the path in the `catalog=` line' "$(flat "$AGENT")"
     assert_contains "project restore path is in the tools repo" "under the tools repo's \`projects/<key>/bin/\`." "$(flat "$AGENT")"
     assert_contains "remove exit 1 and 7 follow the failure rule" 'For exits 1 and 7, and any other non-zero exit, follow the failure rule above.' "$(flat "$AGENT")"
+    assert_contains "restore of a live tool replies existing" 'Exit 0 with a `note=nothing changed` means the tool was already live: reply `status: existing`.' "$(flat "$AGENT")"
     assert_contains "reply format lists removed" 'status: new | changed | existing | removed | restored' "$(flat "$PLUGIN_ROOT/references/reply-format.md")"
 }
 

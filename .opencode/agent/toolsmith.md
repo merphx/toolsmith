@@ -180,7 +180,9 @@ toolsmith-repo restore <name>
 
 Add `--project "$PWD"` for a project-scope tool. Exit 1 means the tool is
 not removed in that scope. Exit 2 means history holds no real version. For
-both, and for any other non-zero exit, follow the failure rule above.
+both, and for any other non-zero exit, follow the failure rule above. Exit 0
+with a `note=nothing changed` means the tool was already live: reply
+`status: existing`.
 
 After either command, skip steps 3 to 5 and go to the reply. Put every
 `note=` line in the note and the `catalog=` line in `catalog:`.

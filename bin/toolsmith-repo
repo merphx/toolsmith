@@ -982,7 +982,7 @@ move_locked() {
     [ -f "$src" ] ||
         die 1 "no tool named $name in the $from_desc. Check the name and which scope it is in (see the catalogs from toolsmith-repo path --project <dir>)."
     ! stub_header "$src" >/dev/null ||
-        die 1 "$name was removed, so $src is a stub and moving it would leave a wrong restore hint. Restore it first with toolsmith-repo restore $name, then move it."
+        die 1 "$name was removed, so $src is a stub and moving it would leave a wrong restore hint. Restore it first with $(restore_command "$name" "$([ "$to" = global ] && printf %s "$SCOPE_ROOT")"), then move it."
     git --literal-pathspecs -C "$REPO" ls-files --error-unmatch -- "$src_rel" >/dev/null 2>&1 ||
         die 2 "$src is not committed yet, so it cannot be moved. Install it first (stage and install), then move it."
     [ ! -e "$dst" ] && [ ! -L "$dst" ] ||
@@ -1043,6 +1043,14 @@ shell_quote() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 
+# restore_command <name> <root>: print the command that restores <name>,
+# with --project <root> (shell-quoted) when <root> is not empty.
+restore_command() {
+    printf 'toolsmith-repo restore %s' "$1"
+    [ -z "$2" ] || printf ' --project %s' "$(shell_quote "$2")"
+    printf '\n'
+}
+
 cmd_remove() {
     local name='' message='' have_message=no
     PROJECT_ARG=''
@@ -1101,9 +1109,10 @@ remove_locked() {
     [ -f "$tool" ] ||
         die 1 "no tool named $name in $where. Check the name and which scope it is in (see the catalogs from toolsmith-repo path --project <dir>)."
     scope_rel=$(scope_prefix "$SCOPE_DIR")
+    restore=$(restore_command "$name" "$SCOPE_ROOT")
     if stub=$(stub_header "$tool"); then
         [ "${stub#* -- }" = "$message" ] ||
-            die 9 "$name is already removed (${stub#* -- }). To change the message, restore it with toolsmith-repo restore $name, then remove it again."
+            die 9 "$name is already removed (${stub#* -- }). To change the message, restore it with $restore, then remove it again."
         date=${stub%% -- *}
     else
         git --literal-pathspecs -C "$REPO" ls-files --error-unmatch -- "${scope_rel}bin/$name" >/dev/null 2>&1 ||
@@ -1113,8 +1122,6 @@ remove_locked() {
         date=$(date +%Y-%m-%d)
     fi
 
-    restore="toolsmith-repo restore $name"
-    [ -z "$SCOPE_KEY" ] || restore="$restore --project $(shell_quote "$SCOPE_ROOT")"
 
     if [ -n "$SCOPE_KEY" ]; then
         snapshot_writes "removal of $name" "$tool" "$SCOPE_DIR/CATALOG.md" "$SCOPE_DIR/PROJECT"

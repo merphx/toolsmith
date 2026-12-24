@@ -230,6 +230,33 @@ test_refuses_newline_in_project_path() {
     assert_eq "nothing changed" "$before" "$(repo_state)"
 }
 
+# Restore hints in the exit 9 and move refusals match the stub's own, so
+# following one restores in the right scope.
+test_restore_hints_name_the_scope() {
+    new_project
+    install_new x "Does x" --project "$PROJ"
+    install_new g "Does g"
+    local root
+    root=$(t_canonical "$PROJ")
+    tr_run remove x -m "gone" --project "$PROJ"
+    tr_run remove x -m "other" --project "$PROJ"
+    assert_rc "project re-run with another message exits 9" 9
+    assert_contains "exit 9 hint carries --project and the quoted root" "toolsmith-repo restore x --project '$root'" "$ERR"
+    tr_run move x --project "$PROJ" --to global
+    assert_rc "move of a project stub exits 1" 1
+    assert_contains "move hint carries --project and the quoted root" "toolsmith-repo restore x --project '$root'" "$ERR"
+
+    tr_run remove g -m "gone"
+    tr_run remove g -m "other"
+    assert_rc "global re-run with another message exits 9" 9
+    assert_contains "global exit 9 hint is plain" "toolsmith-repo restore g," "$ERR"
+    case $ERR in *--project*) t_fail "global exit 9 hint has no --project" "$ERR" ;; *) t_pass "global exit 9 hint has no --project" ;; esac
+    tr_run move g --project "$PROJ" --to project
+    assert_rc "move of a global stub exits 1" 1
+    assert_contains "global move hint is plain" "toolsmith-repo restore g," "$ERR"
+    case $ERR in *--project*) t_fail "global move hint has no --project" "$ERR" ;; *) t_pass "global move hint has no --project" ;; esac
+}
+
 test_usage() {
     new_repo
     tr_run --help
