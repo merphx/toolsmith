@@ -403,18 +403,50 @@ header_purpose() {
         head -n 1
 }
 
+# stub_header <file>: print "<date> -- <message>" from a toolsmith-removed:
+# line in the file's first five lines. Exit 0 if the file is a stub, 1 if
+# not. Stubs always use #. The date never contains " -- ", so callers split
+# on the first one only.
+stub_header() {
+    local line
+    line=$(head -n 5 -- "$1" 2>/dev/null |
+        LC_ALL=C sed -n -E 's,^#[[:space:]]*toolsmith-removed:[[:space:]]*(.*[^[:space:]])[[:space:]]*$,\1,p' |
+        head -n 1)
+    [ -n "$line" ] || return 1
+    printf '%s\n' "$line"
+}
+
+# catalog_entry <tool path>: print the tool's catalog line: a removed line
+# for a stub, otherwise catalog_line.
+catalog_entry() {
+    local stub
+    if stub=$(stub_header "$1"); then
+        printf -- '- %s -- removed %s: %s\n' "$1" "${stub%% -- *}" "${stub#* -- }"
+    else
+        catalog_line "$1" "$(header_purpose "$1")"
+    fi
+}
+
 # write_catalog <scope_dir>: rewrite <scope_dir>/CATALOG.md from the tools
-# in <scope_dir>/bin, one line per tool sorted by path in the C locale. The
-# new catalog is written beside the old one and renamed over it, so readers
-# never see a half-written file.
+# in <scope_dir>/bin: live tools first, then a "## Removed" section of
+# stubs (only if there are any). Each group is sorted by path in the C
+# locale. The new catalog is written beside the old one and renamed over
+# it, so readers never see a half-written file.
 write_catalog() {
-    local scope=$1 tool tmp="$1/CATALOG.md.tmp"
+    local scope=$1 tool tmp="$1/CATALOG.md.tmp" removed
+    removed=$(for tool in "$scope"/bin/*; do
+        [ -f "$tool" ] || continue
+        stub_header "$tool" >/dev/null && catalog_entry "$tool"
+    done | LC_ALL=C sort)
     {
         printf '%s\n' "$CATALOG_HEADER"
         for tool in "$scope"/bin/*; do
             [ -f "$tool" ] || continue
-            catalog_line "$tool" "$(header_purpose "$tool")"
+            stub_header "$tool" >/dev/null || catalog_entry "$tool"
         done | LC_ALL=C sort
+        if [ -n "$removed" ]; then
+            printf '## Removed\n%s\n' "$removed"
+        fi
     } >"$tmp" && mv -f -- "$tmp" "$scope/CATALOG.md" ||
         die 2 "could not write $scope/CATALOG.md. Check the directory is writable."
 }
@@ -852,7 +884,7 @@ install_locked() {
 
     commit_paths install "install again with the same --base" "$message" "${paths[@]}"
     printf '%s' "$NOTES"
-    printf 'catalog=%s\n' "$(catalog_line "$tool" "$purpose")"
+    printf 'catalog=%s\n' "$(catalog_entry "$tool")"
     printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
     printf '%s' "$adopted"
 }
@@ -942,7 +974,7 @@ move_locked() {
 
     commit_paths move "move again" "$message" "${paths[@]}"
     printf '%s' "$NOTES"
-    printf 'catalog=%s\n' "$(catalog_line "$dst" "$(header_purpose "$dst")")"
+    printf 'catalog=%s\n' "$(catalog_entry "$dst")"
     printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
     printf '%s' "$adopted"
 }
