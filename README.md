@@ -23,7 +23,8 @@ setup" is optional.
   repo. It never asks questions, never touches your project, and never
   runs a tool's mutating action on your data.
 - **`bin/toolsmith-repo`** does all the git and file plumbing for the
-  tools repo (staging, installing, moving, removing and restoring tools), so the subagent never runs git itself.
+  tools repo (staging, installing, moving, removing and restoring tools),
+  so the subagent never runs git itself.
 
 Code that ships with your project (its scripts, tests, build glue) is
 mission work, and agents keep writing it in the project as usual. An

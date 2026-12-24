@@ -154,6 +154,9 @@ test_agent_remove_restore() {
     assert_contains "remove only on request" 'Run `remove` only when the brief asks' "$(flat "$AGENT")"
     assert_contains "restore only on request" 'Run `restore` only when the brief asks' "$(flat "$AGENT")"
     assert_contains "failure rule lists remove and restore" '`move`, `remove` or `restore` exiting' "$(flat "$AGENT")"
+    assert_contains "restore takes --project" 'toolsmith-repo restore <name> ``` Add `--project "$PWD"` for a project-scope tool.' "$(flat "$AGENT")"
+    assert_contains "restored tool path comes from catalog=" 'so `tool:` is the path in the `catalog=` line' "$(flat "$AGENT")"
+    assert_contains "remove exit 1 and 7 follow the failure rule" 'For exits 1 and 7, and any other non-zero exit, follow the failure rule above.' "$(flat "$AGENT")"
     assert_contains "reply format lists removed" 'status: new | changed | existing | removed | restored' "$(flat "$PLUGIN_ROOT/references/reply-format.md")"
 }
 

@@ -165,9 +165,11 @@ toolsmith-repo remove <name> -m "<replacement, or why there is none>"
 It commits a stub in place of the tool. The stub is executable and exits
 127 after printing the message and how to restore it. Add `--project "$PWD"`
 for a project-scope tool. Exit 9 means the tool is already removed with a
-different message, so leave it and say so in your note. Exit 7 means the
-tool has no `toolsmith-v1:` header, so it couldn't be restored. Exit 1 means
-there is no such tool. Any other non-zero exit: the failure rule above.
+different message: change nothing and reply `tool: none` with stderr's
+message in the note. Exit 7 means the tool has no `toolsmith-v1:` header, so
+a removal couldn't be restored; exit 1 means there is no such tool in that
+scope. For exits 1 and 7, and any other non-zero exit, follow the failure
+rule above.
 
 Run `restore` only when the brief asks for it, never on your own
 initiative, not even because a removed tool would fit the job:
@@ -176,14 +178,17 @@ initiative, not even because a removed tool would fit the job:
 toolsmith-repo restore <name>
 ```
 
-Exit 1 means the tool is not removed. Exit 2 means history holds no real
-version. For both, and for any other non-zero exit, follow the failure rule
-above.
+Add `--project "$PWD"` for a project-scope tool. Exit 1 means the tool is
+not removed in that scope. Exit 2 means history holds no real version. For
+both, and for any other non-zero exit, follow the failure rule above.
 
-After either command, skip steps 3 to 5 and go to the reply. For `remove`,
-reply `status: removed`, with `tool:` the stub's path (the `removed=` line)
-and `mutates: no`. For `restore`, reply `status: restored`, with `tool:`
-the restored tool's path. Put every `note=` line in the note.
+After either command, skip steps 3 to 5 and go to the reply. Put every
+`note=` line in the note and the `catalog=` line in `catalog:`.
+
+- `remove`: `status: removed`, `tool:` the `removed=` path, `mutates: no`.
+- `restore`: `status: restored`. It prints no path, so `tool:` is the path
+  in the `catalog=` line, the text between `- ` and ` -- `. For a project
+  tool it is under the project's directory.
 
 ### 3. Stage
 
